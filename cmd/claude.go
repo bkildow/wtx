@@ -46,6 +46,7 @@ func newClaudeCmd() *cobra.Command {
 	cmd.AddCommand(newClaudeInitCmd())
 	cmd.AddCommand(newClaudeHookWorktreeCreateCmd())
 	cmd.AddCommand(newClaudeHookWorktreeRemoveCmd())
+	cmd.AddCommand(newClaudeSessionStartCmd())
 
 	return cmd
 }
@@ -54,11 +55,16 @@ func newClaudeInitCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "init",
 		Short: "Configure Claude Code hooks for this project",
-		Long:  "Writes WorktreeCreate and WorktreeRemove hooks to .claude/settings.local.json so that Claude Code agents create worktrees through wtx.",
-		Args:  cobra.NoArgs,
-		RunE:  runClaudeInit,
+		Long: `Writes WorktreeCreate and WorktreeRemove hooks to .claude/settings.local.json so that Claude Code agents create worktrees through wtx.
+
+With --global, writes only the SessionStart hook ('wtx claude session-start') to
+~/.claude/settings.json instead, for every project: a session that starts in a
+worktree whose setup is still running or failed is told so.`,
+		Args: cobra.NoArgs,
+		RunE: runClaudeInit,
 	}
 	cmd.Flags().String("binary", "wtx", "Path or name of the wtx binary to use in hook commands")
+	cmd.Flags().Bool("global", false, "Install the SessionStart hook in ~/.claude/settings.json for every project")
 	return cmd
 }
 
@@ -84,6 +90,10 @@ func newClaudeHookWorktreeRemoveCmd() *cobra.Command {
 
 func runClaudeInit(cmd *cobra.Command, _ []string) error {
 	ctx := cmd.Context()
+	binary, _ := cmd.Flags().GetString("binary")
+	if global, _ := cmd.Flags().GetBool("global"); global {
+		return runClaudeInitGlobal(binary)
+	}
 
 	clone, err := openClone(ctx)
 	if err != nil {
@@ -96,8 +106,6 @@ func runClaudeInit(cmd *cobra.Command, _ []string) error {
 	if err := clone.CheckOwned(); err != nil {
 		return err
 	}
-
-	binary, _ := cmd.Flags().GetString("binary")
 
 	// Write hooks to shared/symlink so all worktrees get a symlink via wtx apply.
 	sharedTarget := filepath.Join(clone.SharedDir(), "symlink")
@@ -116,8 +124,8 @@ func runClaudeInit(cmd *cobra.Command, _ []string) error {
 		}
 		ui.Success("Configured Claude Code hooks in shared/symlink/.claude/settings.local.json")
 	}
-	ui.Info("  WorktreeCreate -> " + binary + " claude hook-worktree-create")
-	ui.Info("  WorktreeRemove -> " + binary + " claude hook-worktree-remove")
+	ui.Info("  WorktreeCreate -> " + claude.HookCommand(binary, claude.HookWorktreeCreate))
+	ui.Info("  WorktreeRemove -> " + claude.HookCommand(binary, claude.HookWorktreeRemove))
 
 	// Apply to all existing worktrees so they get the symlink immediately.
 	filtered, err := clone.ManagedWorktrees(ctx)
@@ -157,7 +165,33 @@ func runClaudeInit(cmd *cobra.Command, _ []string) error {
 		return nil
 	}
 	ui.Success(fmt.Sprintf("Applied hooks to %d existing worktrees", len(filtered)))
+	if home, err := os.UserHomeDir(); err == nil && !claude.IsSessionStartConfigured(home) {
+		ui.Info("Run 'wtx claude init --global' to tell Claude when a worktree's setup is still running or failed.")
+	}
 
+	return nil
+}
+
+// runClaudeInitGlobal writes the SessionStart hook to ~/.claude/settings.json.
+// It needs no Project, so it runs from any directory.
+func runClaudeInitGlobal(binary string) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	settingsPath := filepath.Join(home, claude.GlobalSettingsFile)
+	if claude.IsSessionStartConfigured(home) {
+		ui.Info("The Claude Code SessionStart hook is already configured, updating...")
+	}
+	if IsDryRun() {
+		ui.DryRunNotice("write " + settingsPath)
+	} else {
+		if err := claude.ConfigureSessionStartHook(home, binary); err != nil {
+			return fmt.Errorf("failed to configure hooks in %s: %w", settingsPath, err)
+		}
+		ui.Success("Configured the Claude Code SessionStart hook in " + settingsPath)
+	}
+	ui.Info("  SessionStart (startup) -> " + claude.HookCommand(binary, claude.HookSessionStart))
 	return nil
 }
 

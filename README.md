@@ -129,6 +129,7 @@ wtx prune
 | `wtx prune` | Remove worktrees with fully merged branches |
 | `wtx config init` | Generate annotated `.worktree.yml` with documentation |
 | `wtx claude init` | Configure Claude Code hooks for automatic worktree management |
+| `wtx claude session-start` | SessionStart hook that tells Claude when a worktree's setup is still running or failed |
 | `wtx herdr init` | Install the wtx plugin into herdr |
 | `wtx skill` | Print the agent skill for AI coding agents |
 | `wtx shell-init <shell>` | Print shell startup config (wrapper + completions) |
@@ -679,6 +680,7 @@ Prints the full agent skill (a `SKILL.md` with frontmatter) that teaches AI codi
 ```bash
 wtx claude init               # Configure Claude Code hooks
 wtx claude init --binary /path/to/wtx  # Use a specific wtx binary path
+wtx claude init --global      # Install the SessionStart hook for every project
 ```
 
 Sets up [Claude Code hooks](https://docs.anthropic.com/en/docs/claude-code/hooks) so that Claude Code agents can create and remove worktrees automatically. Writes hook configuration to `shared/symlink/.claude/settings.local.json` and applies it to all existing worktrees via symlink.
@@ -688,6 +690,25 @@ This enables two hooks:
 - **WorktreeRemove** — when the subagent finishes, `wtx` runs teardown hooks and cleans up the worktree and branch
 
 Run `wtx claude init` once per project. The hooks propagate to all worktrees automatically.
+
+#### SessionStart hook
+
+`wtx claude init --global` adds a SessionStart hook, `wtx claude session-start`, to your user settings in `~/.claude/settings.json`, so it covers every project. It works from any directory and leaves the worktree hooks alone. When a Claude Code session starts in a worktree whose setup hooks are still running in the background, the hook tells Claude not to wait up front, but to run `wtx wait . --timeout 90s` before anything that depends on them. When setup failed, it tells Claude to read `wtx logs .` and tell you what broke. Outside a wtx worktree, and once setup is ready, it prints nothing, and it always exits 0, so it never blocks a session.
+
+To install it by hand, add this to `~/.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [{ "type": "command", "command": "wtx claude session-start" }]
+      }
+    ]
+  }
+}
+```
 
 ### wtx herdr init
 

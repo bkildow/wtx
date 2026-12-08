@@ -2,6 +2,7 @@
 package claude
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -9,22 +10,60 @@ import (
 	"strings"
 )
 
-// SettingsFile is where the hooks live, relative to the directory
+// SettingsFile is where the worktree hooks live, relative to the directory
 // ConfigureHooks writes into.
 const SettingsFile = ".claude/settings.local.json"
+
+// GlobalSettingsFile is the user's Claude Code settings, relative to the home
+// directory ConfigureSessionStartHook writes into.
+const GlobalSettingsFile = ".claude/settings.json"
 
 // Hook event names used by Claude Code.
 const (
 	HookWorktreeCreate = "WorktreeCreate"
 	HookWorktreeRemove = "WorktreeRemove"
+	HookSessionStart   = "SessionStart"
 )
+
+// hookSpec is how wtx handles one Claude Code hook event.
+type hookSpec struct {
+	subcommand string // after "<binary> claude "
+	matcher    string
+}
+
+var hookSpecs = map[string]hookSpec{
+	HookWorktreeCreate: {subcommand: "hook-worktree-create"},
+	HookWorktreeRemove: {subcommand: "hook-worktree-remove"},
+	HookSessionStart:   {subcommand: "session-start", matcher: "startup"},
+}
+
+// The hooks a project's settings get, and those the user's settings get.
+var (
+	worktreeEvents     = []string{HookWorktreeCreate, HookWorktreeRemove}
+	sessionStartEvents = []string{HookSessionStart}
+)
+
+// HookCommand is the command a hook for event runs.
+func HookCommand(binary, event string) string {
+	return binary + " claude " + hookSpecs[event].subcommand
+}
 
 // ConfigureHooks writes WorktreeCreate and WorktreeRemove hooks into
 // .claude/settings.local.json, deep-merging with any existing settings.
 // binary is the command to invoke (e.g. "wtx" or "/opt/bin/wtx").
 func ConfigureHooks(projectRoot, binary string) error {
-	path := filepath.Join(projectRoot, SettingsFile)
+	return configureEvents(filepath.Join(projectRoot, SettingsFile), binary, worktreeEvents)
+}
 
+// ConfigureSessionStartHook writes the SessionStart hook into the user's
+// ~/.claude/settings.json under home, deep-merging with existing settings.
+func ConfigureSessionStartHook(home, binary string) error {
+	return configureEvents(filepath.Join(home, GlobalSettingsFile), binary, sessionStartEvents)
+}
+
+// configureEvents points the managed hook for each event in the settings file
+// at path to binary, adding a hook group for an event that has none.
+func configureEvents(path, binary string, events []string) error {
 	existing, err := readSettings(path)
 	if err != nil {
 		return err
@@ -37,7 +76,7 @@ func ConfigureHooks(projectRoot, binary string) error {
 		}
 		hooks = make(map[string]any)
 	}
-	for event, generated := range buildHooksConfig(binary) {
+	for _, event := range events {
 		groups, ok := hooks[event].([]any)
 		if !ok && hooks[event] != nil {
 			return fmt.Errorf("%s hooks must be an array", event)
@@ -49,13 +88,13 @@ func ConfigureHooks(projectRoot, binary string) error {
 			for _, entry := range entries {
 				hook, _ := entry.(map[string]any)
 				if isManagedHook(hook, event, binary) {
-					hook["command"] = binary + " claude " + hookSubcommand(event)
+					hook["command"] = HookCommand(binary, event)
 					found = true
 				}
 			}
 		}
 		if !found {
-			groups = append(groups, generated.([]any)...)
+			groups = append(groups, hookGroups(binary, event)...)
 		}
 		hooks[event] = groups
 	}
@@ -64,26 +103,40 @@ func ConfigureHooks(projectRoot, binary string) error {
 	return writeSettings(path, existing)
 }
 
-// IsHooksConfigured checks whether both managed wtx hooks are present.
-func IsHooksConfigured(projectRoot string) bool {
-	path := filepath.Join(projectRoot, SettingsFile)
+// hookGroups is the hook configuration wtx generates for event.
+func hookGroups(binary, event string) []any {
+	return []any{map[string]any{
+		"matcher": hookSpecs[event].matcher,
+		"hooks": []any{
+			map[string]any{"type": "command", "command": HookCommand(binary, event)},
+		},
+	}}
+}
 
+// IsHooksConfigured checks whether both managed wtx worktree hooks are present.
+func IsHooksConfigured(projectRoot string) bool {
+	return hasManagedHooks(filepath.Join(projectRoot, SettingsFile), worktreeEvents)
+}
+
+// IsSessionStartConfigured checks whether the user's ~/.claude/settings.json
+// under home has the managed SessionStart hook.
+func IsSessionStartConfigured(home string) bool {
+	return hasManagedHooks(filepath.Join(home, GlobalSettingsFile), sessionStartEvents)
+}
+
+// hasManagedHooks reports whether the settings file at path has a managed
+// hook for every event.
+func hasManagedHooks(path string, events []string) bool {
 	settings, err := readSettings(path)
 	if err != nil {
 		return false
 	}
-
-	hooks, ok := settings["hooks"]
+	hooksMap, ok := settings["hooks"].(map[string]any)
 	if !ok {
 		return false
 	}
 
-	hooksMap, ok := hooks.(map[string]any)
-	if !ok {
-		return false
-	}
-
-	for _, event := range []string{HookWorktreeCreate, HookWorktreeRemove} {
+	for _, event := range events {
 		found := false
 		groups, _ := hooksMap[event].([]any)
 		for _, value := range groups {
@@ -123,7 +176,7 @@ func RemoveHooks(projectRoot string) error {
 		return nil
 	}
 
-	for _, event := range []string{HookWorktreeCreate, HookWorktreeRemove} {
+	for _, event := range worktreeEvents {
 		groups, ok := hooksMap[event].([]any)
 		if !ok {
 			continue
@@ -180,7 +233,7 @@ func isManagedHook(hook map[string]any, event, requestedBinary string) bool {
 	if !ok {
 		return false
 	}
-	binary, ok := strings.CutSuffix(command, " claude "+hookSubcommand(event))
+	binary, ok := strings.CutSuffix(command, " claude "+hookSpecs[event].subcommand)
 	if !ok {
 		return false
 	}
@@ -191,40 +244,6 @@ func isManagedHook(hook map[string]any, event, requestedBinary string) bool {
 		return false
 	}
 	return filepath.Base(binary) == "wtx"
-}
-
-func hookSubcommand(event string) string {
-	if event == HookWorktreeCreate {
-		return "hook-worktree-create"
-	}
-	return "hook-worktree-remove"
-}
-
-func buildHooksConfig(binary string) map[string]any {
-	return map[string]any{
-		HookWorktreeCreate: []any{
-			map[string]any{
-				"matcher": "",
-				"hooks": []any{
-					map[string]any{
-						"type":    "command",
-						"command": binary + " claude hook-worktree-create",
-					},
-				},
-			},
-		},
-		HookWorktreeRemove: []any{
-			map[string]any{
-				"matcher": "",
-				"hooks": []any{
-					map[string]any{
-						"type":    "command",
-						"command": binary + " claude hook-worktree-remove",
-					},
-				},
-			},
-		},
-	}
 }
 
 func readSettings(path string) (map[string]any, error) {
@@ -252,11 +271,14 @@ func writeSettings(path string, settings map[string]any) error {
 		return err
 	}
 
-	data, err := json.MarshalIndent(settings, "", "  ")
-	if err != nil {
+	// Keep shell commands such as "a && b 2>/dev/null" readable instead of
+	// escaping & and > to \u0026 and \u003e.
+	var buf bytes.Buffer
+	encoder := json.NewEncoder(&buf)
+	encoder.SetEscapeHTML(false)
+	encoder.SetIndent("", "  ")
+	if err := encoder.Encode(settings); err != nil {
 		return err
 	}
-
-	data = append(data, '\n')
-	return os.WriteFile(path, data, 0o644)
+	return os.WriteFile(path, buf.Bytes(), 0o644)
 }

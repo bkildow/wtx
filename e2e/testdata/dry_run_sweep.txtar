@@ -29,6 +29,9 @@ cp $WORK/copied.txt worktrees/wip/dirty.txt
 # A plain checkout for init to adopt.
 exec git clone -q $WORK/remote $WORK/checkout
 
+# A Claude Code SessionStart payload from inside a worktree.
+exec sh -c 'printf ''{"hook_event_name":"SessionStart","source":"startup","cwd":"%s"}'' "$WORK/project/worktrees/wip" > $WORK/session-start.json'
+
 snapshot
 
 # Commands that change things.
@@ -59,6 +62,11 @@ unchanged
 exec wtx --dry-run config init --update
 unchanged
 exec wtx --dry-run claude init
+unchanged
+exec wtx --dry-run claude init --global
+unchanged
+stdin $WORK/session-start.json
+exec wtx --dry-run claude session-start
 unchanged
 exec wtx --dry-run herdr init --no-link
 unchanged

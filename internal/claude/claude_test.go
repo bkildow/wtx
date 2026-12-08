@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -182,8 +183,8 @@ func TestRemoveHooks_preservesOtherHooks(t *testing.T) {
 	// Write settings with wtx hooks + a custom hook.
 	settings := map[string]any{
 		"hooks": map[string]any{
-			HookWorktreeCreate: buildHooksConfig("wtx")[HookWorktreeCreate],
-			HookWorktreeRemove: buildHooksConfig("wtx")[HookWorktreeRemove],
+			HookWorktreeCreate: hookGroups("wtx", HookWorktreeCreate),
+			HookWorktreeRemove: hookGroups("wtx", HookWorktreeRemove),
 			"PreToolUse":       []any{map[string]any{"matcher": "Bash"}},
 		},
 	}
@@ -226,7 +227,7 @@ func TestConfigureHooks_updatesManagedAndPreservesCustomHooks(t *testing.T) {
 	managed := map[string]any{"type": "command", "command": "/opt/bin/wtx claude hook-worktree-create", "timeout": float64(30), "async": true}
 	settings := map[string]any{"permissions": map[string]any{"allow": []any{"Bash"}}, "hooks": map[string]any{
 		HookWorktreeCreate: []any{map[string]any{"matcher": "custom", "hooks": []any{managed, custom}}},
-		HookWorktreeRemove: buildHooksConfig("/opt/bin/wtx")[HookWorktreeRemove],
+		HookWorktreeRemove: hookGroups("/opt/bin/wtx", HookWorktreeRemove),
 		"PreToolUse":       []any{map[string]any{"matcher": "Bash", "hooks": []any{custom}}},
 	}}
 	if err := writeSettings(filepath.Join(dir, SettingsFile), settings); err != nil {
@@ -238,7 +239,7 @@ func TestConfigureHooks_updatesManagedAndPreservesCustomHooks(t *testing.T) {
 		}
 	}
 	managed["command"] = "wtx claude hook-worktree-create"
-	settings["hooks"].(map[string]any)[HookWorktreeRemove] = buildHooksConfig("wtx")[HookWorktreeRemove]
+	settings["hooks"].(map[string]any)[HookWorktreeRemove] = hookGroups("wtx", HookWorktreeRemove)
 	if got := readSettingsFile(t, dir); !reflect.DeepEqual(got, settings) {
 		t.Fatalf("configure changed custom settings: got %#v, want %#v", got, settings)
 	}
@@ -307,8 +308,81 @@ func TestConfigureHooks_switchesBinary(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	expected := map[string]any{"hooks": buildHooksConfig("/opt/bin/custom")}
+	expected := map[string]any{"hooks": map[string]any{
+		HookWorktreeCreate: hookGroups("/opt/bin/custom", HookWorktreeCreate),
+		HookWorktreeRemove: hookGroups("/opt/bin/custom", HookWorktreeRemove),
+	}}
 	if got := readSettingsFile(t, dir); !reflect.DeepEqual(got, expected) {
 		t.Fatalf("got %#v, want %#v", got, expected)
+	}
+}
+
+func TestConfigureSessionStartHook(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, GlobalSettingsFile)
+	custom := map[string]any{"type": "command", "command": "echo hi 2>/dev/null && true"}
+	settings := map[string]any{"model": "opus", "hooks": map[string]any{
+		HookSessionStart: []any{map[string]any{"matcher": "", "hooks": []any{custom}}},
+		"PreToolUse":     []any{map[string]any{"matcher": "Bash", "hooks": []any{custom}}},
+	}}
+	if err := writeSettings(path, settings); err != nil {
+		t.Fatal(err)
+	}
+	if IsSessionStartConfigured(home) {
+		t.Fatal("custom SessionStart hook counted as managed")
+	}
+
+	if err := ConfigureSessionStartHook(home, "wtx"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := ConfigureSessionStartHook(home, "/opt/bin/wtx"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !IsSessionStartConfigured(home) {
+		t.Fatal("SessionStart hook not configured")
+	}
+
+	want := map[string]any{"model": "opus", "hooks": map[string]any{
+		HookSessionStart: []any{
+			map[string]any{"matcher": "", "hooks": []any{custom}},
+			map[string]any{"matcher": "startup", "hooks": []any{
+				map[string]any{"type": "command", "command": "/opt/bin/wtx claude session-start"},
+			}},
+		},
+		"PreToolUse": []any{map[string]any{"matcher": "Bash", "hooks": []any{custom}}},
+	}}
+	got, err := readSettings(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %#v, want %#v", got, want)
+	}
+	if data, _ := os.ReadFile(path); !strings.Contains(string(data), "2>/dev/null && true") {
+		t.Errorf("shell command escaped in settings:\n%s", data)
+	}
+}
+
+func TestWorktreeHooksIgnoreSessionStart(t *testing.T) {
+	dir := t.TempDir()
+	settings := map[string]any{"hooks": map[string]any{
+		HookSessionStart: hookGroups("wtx", HookSessionStart),
+	}}
+	if err := writeSettings(filepath.Join(dir, SettingsFile), settings); err != nil {
+		t.Fatal(err)
+	}
+	if IsHooksConfigured(dir) {
+		t.Fatal("a SessionStart hook counted as the worktree hooks")
+	}
+	if err := ConfigureHooks(dir, "wtx"); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveHooks(dir); err != nil {
+		t.Fatal(err)
+	}
+	if got := readSettingsFile(t, dir); !reflect.DeepEqual(got, settings) {
+		t.Fatalf("worktree hooks touched SessionStart: got %#v, want %#v", got, settings)
 	}
 }
