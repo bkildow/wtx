@@ -143,7 +143,7 @@ func runAdd(cmd *cobra.Command, args []string) error {
 	msg := fmt.Sprintf("Worktree created: %s (%d included, %d copied, %d symlinked)",
 		ui.DisplayPath(projectRoot, worktreePath), result.Included, result.Copied, result.Symlinked)
 
-	hasHooks := len(cfg.Setup) > 0 || len(cfg.ParallelSetup) > 0
+	hasHooks := cfg.HasSetup()
 	skipSetup, _ := cmd.Flags().GetBool("skip-setup")
 
 	if skipSetup && hasHooks {

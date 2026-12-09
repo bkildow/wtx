@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/bkildow/wtx/internal/config"
 	"github.com/bkildow/wtx/internal/git"
 	"github.com/bkildow/wtx/internal/project"
 	"github.com/bkildow/wtx/internal/termstatus"
@@ -101,12 +102,7 @@ func runWait(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
-	cfg := clone.Config()
-	expectSetup := len(cfg.Setup)+len(cfg.ParallelSetup) > 0
-	targets := make([]project.SetupTarget, len(selected))
-	for i, wt := range selected {
-		targets[i] = project.SetupTarget{Branch: wt.Branch, Path: wt.Path, ExpectSetup: expectSetup}
-	}
+	targets := setupTargets(clone.Config(), selected)
 
 	ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -171,6 +167,17 @@ func waitTargets(args []string, all bool, managed []git.WorktreeInfo) ([]git.Wor
 		}
 	}
 	return out, nil
+}
+
+// setupTargets are the worktrees to watch. With setup hooks configured, a
+// young worktree without a setup state is waiting for setup to start.
+func setupTargets(cfg *config.Config, worktrees []git.WorktreeInfo) []project.SetupTarget {
+	expectSetup := cfg.HasSetup()
+	targets := make([]project.SetupTarget, len(worktrees))
+	for i, wt := range worktrees {
+		targets[i] = project.SetupTarget{Branch: wt.Branch, Path: wt.Path, ExpectSetup: expectSetup}
+	}
+	return targets
 }
 
 // waitExitCode is the exit status for the final snapshots: a failure beats

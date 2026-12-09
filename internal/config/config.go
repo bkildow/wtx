@@ -132,6 +132,12 @@ func (c *Config) IsCheckoutLayout() bool {
 	return filepath.Base(c.GitDir) == ".git"
 }
 
+// HasSetup reports whether any setup hooks, serial or parallel, are
+// configured.
+func (c *Config) HasSetup() bool {
+	return len(c.Setup) > 0 || len(c.ParallelSetup) > 0
+}
+
 // HasTeardown reports whether any teardown hooks, serial or parallel, are
 // configured.
 func (c *Config) HasTeardown() bool {

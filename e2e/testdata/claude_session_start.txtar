@@ -1,0 +1,56 @@
+# wtx claude session-start is a SessionStart hook registered for every
+# project, so it prints nothing and exits 0 outside a wtx worktree and in a
+# project without setup hooks. With setup hooks it always says how setup went.
+
+[!exec:git] skip 'git not available'
+
+setup-repo develop
+setup-project
+
+cd $WORK/project
+exec wtx add --skip-setup develop
+
+# Outside any project.
+exec sh $WORK/payload.sh $WORK
+stdin payload.json
+exec wtx claude session-start
+! stdout .
+! stderr .
+
+# A project without setup hooks.
+exec sh $WORK/payload.sh $WORK/project/worktrees/develop
+stdin payload.json
+exec wtx claude session-start
+! stdout .
+! stderr .
+
+# With setup hooks: a worktree whose setup was skipped, and one whose setup
+# finished.
+cp $WORK/hooks.yml .worktree.yml
+exec wtx add --skip-setup skipped
+exec sh $WORK/payload.sh $WORK/project/worktrees/skipped
+stdin payload.json
+exec wtx claude session-start
+stdout '"hookEventName": "SessionStart"'
+stdout 'were skipped'
+exec wtx add --foreground finished
+exec sh $WORK/payload.sh $WORK/project/worktrees/finished
+stdin payload.json
+exec wtx claude session-start
+stdout 'have finished'
+
+# No payload at all.
+stdin $WORK/empty.json
+exec wtx claude session-start
+! stdout .
+
+-- payload.sh --
+# Writes a SessionStart hook payload whose cwd is $1.
+printf '{"hook_event_name":"SessionStart","source":"startup","cwd":"%s"}' "$1" > payload.json
+-- empty.json --
+-- hooks.yml --
+version: 1
+git_dir: .bare
+worktree_dir: worktrees
+shared_dir: shared
+setup: ["true"]
