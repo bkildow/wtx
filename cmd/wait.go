@@ -172,7 +172,7 @@ func waitTargets(args []string, all bool, managed []git.WorktreeInfo) ([]git.Wor
 // setupTargets are the worktrees to watch. With setup hooks configured, a
 // young worktree without a setup state is waiting for setup to start.
 func setupTargets(cfg *config.Config, worktrees []git.WorktreeInfo) []project.SetupTarget {
-	expectSetup := len(cfg.Setup)+len(cfg.ParallelSetup) > 0
+	expectSetup := cfg.HasSetup()
 	targets := make([]project.SetupTarget, len(worktrees))
 	for i, wt := range worktrees {
 		targets[i] = project.SetupTarget{Branch: wt.Branch, Path: wt.Path, ExpectSetup: expectSetup}

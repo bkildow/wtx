@@ -20,15 +20,26 @@ const sessionStartHooks = "This wtx worktree's setup hooks (the `setup` and `par
 const sessionStartRunning = sessionStartHooks + " may still be running in the background, so don't wait on them up front. " +
 	"Before anything that depends on what they set up, run `wtx wait . --timeout 90s`: exit 0 means ready, 75 means still running (run it again), and 2 means setup failed, so read `wtx logs .` and tell the user what broke."
 
+const sessionStartReady = sessionStartHooks + " have finished, so what they set up is ready; no need to run `wtx wait`."
+
+const sessionStartMissing = ", so what they set up may be missing. If the task depends on it, tell the user, who can run them with `wtx setup . --foreground`."
+
+const (
+	sessionStartSkipped    = sessionStartHooks + " were skipped for this worktree" + sessionStartMissing
+	sessionStartUnrecorded = sessionStartHooks + " have no record of running in this worktree" + sessionStartMissing
+)
+
 func newClaudeSessionStartCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "session-start",
-		Short: "SessionStart hook: tell Claude when this worktree's setup is still running or failed",
+		Short: "SessionStart hook: tell Claude how this worktree's setup went",
 		Long: `A Claude Code SessionStart hook. It reads the hook payload on stdin and checks
 the setup of the worktree containing its cwd, like 'wtx wait . --timeout 0'.
-While setup is still running or after it failed, it prints a note for Claude's
-context; otherwise, and outside a wtx worktree, it prints nothing. It always
-exits 0, so it never blocks a session.
+In a worktree of a project with setup hooks it prints a note for Claude's
+context: setup is still running, failed (read 'wtx logs .'), was skipped or
+never recorded, or is ready. Outside a wtx worktree, in a project without
+setup hooks, or on any error it prints nothing. It always exits 0, so it never
+blocks a session.
 
 Install it for every project with 'wtx claude init --global'.`,
 		Args: cobra.NoArgs,
@@ -57,10 +68,11 @@ func runClaudeSessionStart(cmd *cobra.Command, _ []string) error {
 }
 
 // sessionStartNote is what Claude should know about setup in the managed
-// worktree containing cwd, or "" when it is ready or cwd is in none.
+// worktree containing cwd, or "" when cwd is in none or the project has no
+// setup hooks.
 func sessionStartNote(ctx context.Context, cwd string) string {
 	clone, err := project.Open(ctx, cwd, project.Options{BatchMode: true})
-	if err != nil {
+	if err != nil || !clone.Config().HasSetup() {
 		return ""
 	}
 	managed, err := clone.ManagedWorktrees(ctx)
@@ -79,8 +91,12 @@ func sessionStartNote(ctx context.Context, cwd string) string {
 		return sessionStartFailed(newSetupJSON(snap.Path, snap.State))
 	case !snap.Settled():
 		return sessionStartRunning
+	case snap.State == nil:
+		return sessionStartUnrecorded
+	case snap.State.Status == project.SetupSkipped:
+		return sessionStartSkipped
 	default:
-		return ""
+		return sessionStartReady
 	}
 }
 

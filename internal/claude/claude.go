@@ -280,5 +280,35 @@ func writeSettings(path string, settings map[string]any) error {
 	if err := encoder.Encode(settings); err != nil {
 		return err
 	}
-	return os.WriteFile(path, buf.Bytes(), 0o644)
+	return replaceFile(path, buf.Bytes())
+}
+
+// replaceFile swaps data in for the file at path in one rename, so Claude Code
+// never reads a half-written settings file and a failed write keeps the old
+// one. A symlinked file (as dotfiles managers make) is replaced at its
+// target, so the link survives, and an existing file keeps its mode.
+func replaceFile(path string, data []byte) error {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		path = resolved
+	}
+	mode := os.FileMode(0o644)
+	if info, err := os.Stat(path); err == nil {
+		mode = info.Mode().Perm()
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }() // fails harmlessly once renamed
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp.Name(), mode); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }

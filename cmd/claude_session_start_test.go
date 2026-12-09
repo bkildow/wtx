@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bkildow/wtx/internal/claude"
 	"github.com/bkildow/wtx/internal/project"
@@ -15,16 +16,31 @@ import (
 
 func TestClaudeSessionStart(t *testing.T) {
 	tests := []struct {
-		name  string
-		state *project.SetupState
-		log   string
-		cwd   func(root, worktree string) string
-		stdin string // overrides the payload built from cwd
-		want  []string
+		name    string
+		state   *project.SetupState
+		log     string
+		cwd     func(root, worktree string) string
+		stdin   string // overrides the payload built from cwd
+		noHooks bool   // the project has no setup hooks
+		old     bool   // the worktree is past project.SetupStartGrace
+		want    []string
 	}{
-		{name: "complete", state: &project.SetupState{Status: project.SetupComplete}},
-		{name: "skipped", state: &project.SetupState{Status: project.SetupSkipped}},
-		{name: "no setup recorded"},
+		{
+			name:  "complete",
+			state: &project.SetupState{Status: project.SetupComplete},
+			want:  []string{"have finished", "ready"},
+		},
+		{
+			name:  "skipped",
+			state: &project.SetupState{Status: project.SetupSkipped},
+			want:  []string{"were skipped", "wtx setup . --foreground"},
+		},
+		{
+			name: "setup not started yet",
+			want: []string{"may still be running", "wtx wait . --timeout 90s"},
+		},
+		{name: "no setup recorded", old: true, want: []string{"no record of running", "wtx setup . --foreground"}},
+		{name: "project without setup hooks", state: &project.SetupState{Status: project.SetupComplete}, noHooks: true},
 		{
 			// PID is this test process, so the running state stays running.
 			name:  "still running",
@@ -72,6 +88,25 @@ func TestClaudeSessionStart(t *testing.T) {
 			root, err := os.Getwd()
 			if err != nil {
 				t.Fatal(err)
+			}
+			if !tt.noHooks {
+				f, err := os.OpenFile(filepath.Join(root, ".worktree.yml"), os.O_APPEND|os.O_WRONLY, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = f.WriteString("setup: [\"true\"]\n")
+				if cerr := f.Close(); err == nil {
+					err = cerr
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tt.old {
+				past := time.Now().Add(-2 * project.SetupStartGrace)
+				if err := os.Chtimes(filepath.Join(worktree, ".git"), past, past); err != nil {
+					t.Fatal(err)
+				}
 			}
 			state := tt.state
 			if tt.log != "" {

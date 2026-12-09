@@ -31,7 +31,7 @@ func runSetup(cmd *cobra.Command, args []string) error {
 	}
 	projectRoot, cfg := clone.Root(), clone.Config()
 
-	if len(cfg.Setup) == 0 && len(cfg.ParallelSetup) == 0 {
+	if !cfg.HasSetup() {
 		ui.Info("No setup hooks configured in .worktree.yml")
 		return nil
 	}

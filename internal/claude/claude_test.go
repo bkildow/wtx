@@ -386,3 +386,35 @@ func TestWorktreeHooksIgnoreSessionStart(t *testing.T) {
 		t.Fatalf("worktree hooks touched SessionStart: got %#v, want %#v", got, settings)
 	}
 }
+
+func TestConfigureSessionStartHook_keepsSymlinkAndMode(t *testing.T) {
+	home := t.TempDir()
+	target := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(target, []byte(`{"model":"opus"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(home, GlobalSettingsFile)
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := ConfigureSessionStartHook(home, "wtx"); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("settings link replaced: %v, %v", info, err)
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Errorf("mode = %v, want 0600", info.Mode().Perm())
+	}
+	if !IsSessionStartConfigured(home) {
+		t.Error("SessionStart hook not written through the link")
+	}
+}

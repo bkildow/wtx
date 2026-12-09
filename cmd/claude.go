@@ -59,7 +59,7 @@ func newClaudeInitCmd() *cobra.Command {
 
 With --global, writes only the SessionStart hook ('wtx claude session-start') to
 ~/.claude/settings.json instead, for every project: a session that starts in a
-worktree whose setup is still running or failed is told so.`,
+worktree of a project with setup hooks is told how its setup went.`,
 		Args: cobra.NoArgs,
 		RunE: runClaudeInit,
 	}
@@ -166,7 +166,11 @@ func runClaudeInit(cmd *cobra.Command, _ []string) error {
 	}
 	ui.Success(fmt.Sprintf("Applied hooks to %d existing worktrees", len(filtered)))
 	if home, err := os.UserHomeDir(); err == nil && !claude.IsSessionStartConfigured(home) {
-		ui.Info("Run 'wtx claude init --global' to tell Claude when a worktree's setup is still running or failed.")
+		suggest := "wtx claude init --global"
+		if binary != "wtx" {
+			suggest += " --binary " + ui.ShellQuote(binary)
+		}
+		ui.Info("Run '" + suggest + "' to tell Claude how a worktree's setup went when a session starts.")
 	}
 
 	return nil
@@ -270,7 +274,7 @@ func runClaudeHookWorktreeCreate(cmd *cobra.Command, _ []string) error {
 
 	// Launch setup hooks in background if configured.
 	// runSetupBackground prints the worktree path to stdout on its own.
-	hasHooks := len(cfg.Setup) > 0 || len(cfg.ParallelSetup) > 0
+	hasHooks := cfg.HasSetup()
 	if hasHooks {
 		if err := runSetupBackground(projectRoot, worktreePath, branch, cfg, false, msg); err != nil {
 			// Setup hook failure is non-fatal — the worktree is still usable.

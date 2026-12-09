@@ -129,7 +129,7 @@ wtx prune
 | `wtx prune` | Remove worktrees with fully merged branches |
 | `wtx config init` | Generate annotated `.worktree.yml` with documentation |
 | `wtx claude init` | Configure Claude Code hooks for automatic worktree management |
-| `wtx claude session-start` | SessionStart hook that tells Claude when a worktree's setup is still running or failed |
+| `wtx claude session-start` | SessionStart hook that tells Claude how a worktree's setup went |
 | `wtx herdr init` | Install the wtx plugin into herdr |
 | `wtx skill` | Print the agent skill for AI coding agents |
 | `wtx shell-init <shell>` | Print shell startup config (wrapper + completions) |
@@ -693,7 +693,14 @@ Run `wtx claude init` once per project. The hooks propagate to all worktrees aut
 
 #### SessionStart hook
 
-`wtx claude init --global` adds a SessionStart hook, `wtx claude session-start`, to your user settings in `~/.claude/settings.json`, so it covers every project. It works from any directory and leaves the worktree hooks alone. When a Claude Code session starts in a worktree whose setup hooks are still running in the background, the hook tells Claude not to wait up front, but to run `wtx wait . --timeout 90s` before anything that depends on them. When setup failed, it tells Claude to read `wtx logs .` and tell you what broke. Outside a wtx worktree, and once setup is ready, it prints nothing, and it always exits 0, so it never blocks a session.
+`wtx claude init --global` adds a SessionStart hook, `wtx claude session-start`, to your user settings in `~/.claude/settings.json`, so it covers every project. It works from any directory and leaves the worktree hooks alone. When a Claude Code session starts in a worktree of a project with `setup` or `parallel_setup` hooks, the hook adds a note to Claude's context about how they went:
+
+- **Still running:** don't wait up front, but run `wtx wait . --timeout 90s` before anything that depends on them. If setup fails later, that command exits 2, and the note tells Claude to read `wtx logs .` and tell you what broke.
+- **Failed:** the first line of the error, and to read `wtx logs .` and tell you what broke (or, when no log was kept, that `wtx setup . --foreground` re-runs it).
+- **Skipped, or no setup recorded:** what setup provides may be missing, and `wtx setup . --foreground` runs it.
+- **Finished:** setup is ready, so there's no need to wait.
+
+So a new session in such a worktree that starts without a note means the hook did not run or hit an error. It runs only when a session starts (the `startup` matcher), not on resume, `/clear` or compaction. Outside a wtx worktree, in a project without setup hooks, or on any error, it prints nothing. It always exits 0, so it never blocks a session.
 
 To install it by hand, add this to `~/.claude/settings.json`:
 
