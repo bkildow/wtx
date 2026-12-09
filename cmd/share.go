@@ -38,6 +38,10 @@ In a bare layout, run it from the worktree that has the file:
   --symlink  moves the file into shared/symlink/ and links every worktree to it
   --copy     copies the file into shared/copy/ and into worktrees that lack it
 
+Unless git already ignores the path, share adds it to the repository's
+info/exclude (except --copy in a checkout, which needs an ignored path), so
+it does not show as untracked in every worktree.
+
 Without a path, pick from the untracked files; without --symlink or --copy,
 pick the mode. Worktrees that already have their own file at the path are
 left alone and listed.`,
@@ -134,7 +138,6 @@ func runShare(cmd *cobra.Command, args []string) error {
 			return err
 		}
 	}
-
 	targets := slices.DeleteFunc(slices.Clone(wts.Managed), func(wt git.WorktreeInfo) bool {
 		return wt.Prunable || project.SamePath(wt.Path, source)
 	})
@@ -144,14 +147,56 @@ func runShare(cmd *cobra.Command, args []string) error {
 	} else {
 		outcomes, err = project.SeedInto(source, rel, targets, dry)
 	}
+	fromShared := mode == shareSymlink || bare
+	if fromShared {
+		err = errors.Join(err, ignoreShared(ctx, clone.GitDir(), shareHolders(bare, source, outcomes), rel, dry))
+	}
 	if err != nil {
 		return err
 	}
 
 	// wtx apply links over a worktree's own file, and replaces a shared/copy
 	// one when named with --overwrite; .worktreeinclude copies only seed.
-	reportShare(rel, mode, outcomes, mode == shareSymlink || bare)
+	reportShare(rel, mode, outcomes, fromShared)
 	return nil
+}
+
+// ignoreShared makes git ignore rel in every worktree: unless git already
+// ignores it in each of holders, the worktrees holding rel as the shared
+// one, rel is added to info/exclude. Each holder is asked because its own
+// .gitignore may differ, and because a "dir/" rule matches a directory but
+// not a link to it. With no holder to ask, rel is added.
+func ignoreShared(ctx context.Context, gitDir string, holders []string, rel string, dryRun bool) error {
+	ignored := len(holders) > 0
+	for _, dir := range holders {
+		ok, err := git.IsIgnored(ctx, dir, rel)
+		if err != nil {
+			return fmt.Errorf("check whether git ignores %s: %w", rel, err)
+		}
+		if !ok {
+			ignored = false
+			break
+		}
+	}
+	if ignored {
+		return nil
+	}
+	return project.ExcludeSharedPath(gitDir, rel, dryRun)
+}
+
+// shareHolders returns the worktrees that hold rel as the shared one:
+// source when includeSource, and every worktree outcomes did not skip.
+func shareHolders(includeSource bool, source string, outcomes []project.ShareOutcome) []string {
+	var holders []string
+	if includeSource {
+		holders = append(holders, source)
+	}
+	for _, o := range outcomes {
+		if o.State != project.ShareSkipped {
+			holders = append(holders, o.Worktree.Path)
+		}
+	}
+	return holders
 }
 
 // shareSource is the directory a file is shared from: the Project root in a
@@ -292,7 +337,7 @@ func addWorktreeInclude(ctx context.Context, root, rel string, dryRun bool) erro
 		ui.Info(fmt.Sprintf("  %s already selects %s", git.WorktreeIncludeFile, rel))
 		return nil
 	}
-	pattern := "/" + filepath.ToSlash(rel)
+	pattern := "/" + project.EscapeIgnorePattern(filepath.ToSlash(rel))
 	if info, err := os.Stat(filepath.Join(root, rel)); err == nil && info.IsDir() {
 		pattern += "/"
 	}
