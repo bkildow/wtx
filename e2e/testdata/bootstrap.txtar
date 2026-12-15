@@ -1,0 +1,52 @@
+# wtx bootstrap finishes checkouts another tool made with a plain
+# 'git worktree add' (T3 Code, an editor, by hand) the way 'wtx add' does.
+
+[!exec:git] skip 'git not available'
+
+setup-repo develop
+setup-project
+
+cd $WORK/project
+cp $WORK/with-hooks.yml .worktree.yml
+cp $WORK/shared.txt shared/copy/shared.txt
+
+# An existing branch, checked out outside the project with plain git.
+exec git --git-dir=.bare worktree add $WORK/elsewhere/develop develop
+cd $WORK/elsewhere/develop
+exec wtx bootstrap .
+stderr 'Bootstrapped worktree'
+
+# The checkout works on a bare repository and tracks origin.
+exec git config --worktree --get core.bare
+stdout '^false$'
+exec git rev-parse --abbrev-ref develop@{upstream}
+stdout '^origin/develop$'
+exec git status
+
+# Shared files are applied and setup hooks ran.
+cmp shared.txt $WORK/shared.txt
+exists setup-marker
+grep '"status": "complete"' .wtx-setup.json
+
+# A new branch with no upstream, by name; --skip-setup leaves hooks alone.
+cd $WORK/project
+exec git --git-dir=.bare worktree add -b t3/new $WORK/elsewhere/new
+exec wtx bootstrap t3/new --skip-setup
+exec git -C $WORK/elsewhere/new config --worktree --get core.bare
+stdout '^false$'
+exists $WORK/elsewhere/new/shared.txt
+! exists $WORK/elsewhere/new/setup-marker
+grep '"status": "skipped"' $WORK/elsewhere/new/.wtx-setup.json
+
+# Unknown worktrees are an error.
+! exec wtx bootstrap nonexistent
+
+-- shared.txt --
+shared
+-- with-hooks.yml --
+version: 1
+git_dir: .bare
+worktree_dir: worktrees
+shared_dir: shared
+setup:
+  - touch setup-marker

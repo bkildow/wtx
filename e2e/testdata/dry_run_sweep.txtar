@@ -99,6 +99,13 @@ exec wtx --dry-run shell-init zsh
 exec wtx --dry-run skill
 unchanged
 
+# A checkout another tool made with plain git, for bootstrap to finish. It
+# comes last: doctor reports it unhealthy until it is bootstrapped.
+exec git --git-dir=.bare worktree add -q -b plain $WORK/plain
+snapshot
+exec wtx --dry-run bootstrap plain
+unchanged
+
 -- config.yml --
 version: 1
 git_dir: .bare

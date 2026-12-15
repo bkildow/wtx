@@ -56,6 +56,7 @@ func init() {
 	rootCmd.AddCommand(newListCmd())
 	rootCmd.AddCommand(newRemoveCmd())
 	rootCmd.AddCommand(newSetupCmd())
+	rootCmd.AddCommand(newBootstrapCmd())
 	rootCmd.AddCommand(newRunCmd())
 	rootCmd.AddCommand(newCdCmd())
 	rootCmd.AddCommand(newApplyCmd())

@@ -26,6 +26,7 @@
 - **Interactive by default** — branch/worktree pickers when arguments are omitted
 - **Setup/teardown hooks** — run commands automatically when creating or removing worktrees
 - **Claude Code integration** — automatic worktree creation/removal via Claude Code hooks
+- **Worktrees made by other tools** — `wtx bootstrap` finishes a checkout that T3 Code, an editor or plain `git worktree add` created, with shared files and setup hooks
 - **herdr integration** — worktrees created in [herdr](https://herdr.dev) get shared files and setup hooks, and a herdr action removes them with teardown
 - **Agent skill** — teaches any skills-aware coding agent to drive `wtx` non-interactively ([install](#agent-skill))
 - **Editor integration** — open worktrees in your preferred editor ($EDITOR, config, or auto-detect)
@@ -115,6 +116,7 @@ wtx prune
 | `wtx list` | List all worktrees, including the project root in a checkout (`--json` for scripts) |
 | `wtx remove [name]` | Remove a worktree and its branch |
 | `wtx setup [name]` | Run setup hooks on an existing worktree |
+| `wtx bootstrap [name]` | Finish a worktree another tool created, then run setup hooks |
 | `wtx run [name] [args...]` | Run a named project script from any worktree |
 | `wtx cd [name]` | Print worktree path for shell navigation |
 | `wtx root` | Print project root path for shell navigation |
@@ -286,6 +288,29 @@ created with `wtx add --skip-setup`, but it can also be used to re-run hooks
 after editing `.worktree.yml`. Refuses to run when a setup is already in
 progress for the target worktree (wait for it with `wtx wait`, or read its output so far
 with `wtx logs`).
+
+<a id="wt-bootstrap"></a>
+
+### wtx bootstrap
+
+```bash
+wtx bootstrap .                   # Finish the worktree containing $PWD
+wtx bootstrap feature/auth        # Finish a worktree by branch name
+wtx bootstrap . --background      # Run setup hooks in the background
+wtx bootstrap . --skip-setup      # Finish it without running setup hooks
+```
+
+Finishes a worktree that another tool created with a plain `git worktree add`, the way `wtx add` finishes its own. On a bare repository it writes `core.bare=false` into the worktree's `config.worktree` (git 2.52+ refuses to work in the checkout without it) and sets upstream tracking when `origin/<branch>` exists. It then adds wtx's git excludes, copies [`.worktreeinclude`](#worktreeinclude) and shared files, and runs setup hooks. `--background` and `--foreground` work as in `wtx add`.
+
+It is meant for a fresh checkout: `shared/copy/` files replace the worktree's own, as in `wtx add`. To refresh shared files in a worktree you have been working in, use [`wtx apply`](#wt-apply).
+
+The checkout can live anywhere, for example under `~/.t3/worktrees/`. In T3 Code, add a project action with **Run automatically on worktree creation** and **Wait for it to finish before the agent starts** turned on:
+
+```bash
+wtx bootstrap . --background
+```
+
+The agent starts once shared files are in place, while setup hooks keep running. `wtx wait` and the [SessionStart hook](#sessionstart-hook) report when they finish. T3 Code runs no action when it deletes a worktree, so teardown hooks do not run; remove the worktree with `wtx remove` instead when it has teardown hooks.
 
 <a id="wt-run"></a>
 
