@@ -86,6 +86,7 @@ func TestCommandsListWorktreesOnce(t *testing.T) {
 			return c
 		}},
 		{name: "repair", cmd: newRepairCmd},
+		{name: "bootstrap", cmd: newBootstrapCmd, args: []string{"feature"}},
 		{name: "doctor", cmd: newDoctorCmd, reports: true},
 	}
 	for _, tt := range tests {

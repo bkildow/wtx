@@ -352,18 +352,8 @@ func runHerdrWorktreeCreated(cmd *cobra.Command, _ []string) error {
 	cfg := clone.Config()
 	worktreePath, branch := ev.Data.Worktree.Path, ev.Data.Worktree.Branch
 
-	// herdr runs a plain 'git worktree add', which leaves a checkout of a bare
-	// repository unusable; finish it the way 'wtx add' does.
-	if err := clone.Runner().FinishWorktree(ctx, worktreePath, branch); err != nil {
-		return err
-	}
-
-	if err := project.EnsureGitExclude(clone.GitDir(), false); err != nil {
-		ui.Warning("Could not configure git excludes: " + err.Error())
-	}
-
-	vars := project.NewTemplateVars(root, worktreePath, branch)
-	result, err := project.Apply(root, worktreePath, cfg, false, &vars, resolveIncludeSource(ctx, clone), project.ReplaceExisting)
+	// herdr runs a plain 'git worktree add'; finish it the way 'wtx add' does.
+	result, err := prepareCheckout(ctx, clone, resolveIncludeSource(ctx, clone), worktreePath, branch, false)
 	if err != nil {
 		return err
 	}

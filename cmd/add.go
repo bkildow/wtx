@@ -147,11 +147,7 @@ func runAdd(cmd *cobra.Command, args []string) error {
 	skipSetup, _ := cmd.Flags().GetBool("skip-setup")
 
 	if skipSetup && hasHooks {
-		if !dry {
-			if err := project.WriteSetupState(worktreePath, project.SkipSetup()); err != nil {
-				ui.Warning("Failed to write setup state: " + err.Error())
-			}
-		}
+		markSetupSkipped(worktreePath, dry)
 		ui.Success(msg)
 		fmt.Println(worktreePath)
 		return nil
@@ -315,4 +311,15 @@ func runSetupBackground(projectRoot, worktreePath, branch string, cfg *config.Co
 	ui.Step("Setup is running in the background. Run 'wtx wait " + branch + "' to wait for it or 'wtx logs " + branch + "' to see its output.")
 	fmt.Println(worktreePath)
 	return nil
+}
+
+// markSetupSkipped records that setup hooks were skipped on purpose, so
+// wtx status, wtx wait and the SessionStart hook report it.
+func markSetupSkipped(worktreePath string, dry bool) {
+	if dry {
+		return
+	}
+	if err := project.WriteSetupState(worktreePath, project.SkipSetup()); err != nil {
+		ui.Warning("Failed to write setup state: " + err.Error())
+	}
 }

@@ -65,6 +65,8 @@ Run git commands inside a worktree. In a Bare layout the project root has no `.g
 
 When `background_setup: true`, `wtx add` returns before setup finishes. Pass `--foreground` whenever you will build or test in the new worktree right away. Otherwise run `wtx wait <branch> --timeout 90s` before working there and branch on its exit status: `0` ready (setup complete, skipped, or none recorded); `75` still running, so run the same command again; `2` setup failed, so run `wtx logs <branch>` to read the setup output before working there. `--json` adds the final `setup` record on stdout. `wtx setup <name> --foreground` re-runs setup. With the SessionStart hook installed (`wtx claude init --global`), a Claude Code session that starts in a worktree of a project with setup hooks opens with a note saying whether setup is still running, failed, was skipped or finished; follow it.
 
+A worktree that another tool made with plain `git worktree add` (T3 Code under `~/.t3/worktrees/`, an editor, by hand) has no shared files or setup, and on a bare repository git fails inside it with `this operation must be run in a work tree`. Run `wtx bootstrap .` there once. `wtx apply` and `wtx setup` cover a worktree that already works.
+
 ## Removing worktrees
 
 - `wtx remove <name> --force` runs teardown hooks, then removes the worktree and its branch. A branch git calls unmerged is kept, and the output prints the exact `git --git-dir <dir> branch -D <name>` command to delete it. Run it only if the user wants those commits gone.
