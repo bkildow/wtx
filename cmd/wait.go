@@ -185,7 +185,7 @@ func setupTargets(cfg *config.Config, worktrees []git.WorktreeInfo) []project.Se
 func waitExitCode(snaps []project.SetupSnapshot, timedOut bool) int {
 	unsettled := false
 	for _, s := range snaps {
-		if s.State != nil && s.State.Status == project.SetupFailed {
+		if s.State.Failed() {
 			return exitSetupFailed
 		}
 		if !s.Settled() {
@@ -285,10 +285,10 @@ func printWaitResult(snaps []project.SetupSnapshot, code int) {
 			ui.Warning(setupReport("", s).Msg + " (still running)")
 		case st == nil, st.Status == project.SetupSkipped:
 			ui.Info(setupReport("", s).Msg)
-		case st.Status == project.SetupFailed && !project.IsDirOrLinkToDir(s.Path):
+		case st.Failed() && !project.IsDirOrLinkToDir(s.Path):
 			// Neither wtx logs nor wtx setup can help a removed worktree.
 			ui.Warning(setupReport("", s).Msg)
-		case st.Status == project.SetupFailed:
+		case st.Failed():
 			ui.Warning(setupFailureHint(s.Branch, newSetupJSON(s.Path, st)))
 		case !st.StartedAt.IsZero() && !st.CompletedAt.IsZero():
 			ui.Success(s.Branch + ": setup completed in " + ui.FormatDuration(st.CompletedAt.Sub(st.StartedAt)))
