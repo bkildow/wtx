@@ -26,6 +26,7 @@ exec test -f .env
 exec test -L $WTX_HOME/myrepo/shared/symlink/.env
 exec test -L $WTX_HOME/myrepo/worktrees/feature/.env
 cmp $WTX_HOME/myrepo/worktrees/feature/.env .env
+! grep env .git/info/exclude
 
 # wtx doctor accepts the double link
 exec wtx doctor --json
@@ -52,6 +53,25 @@ stderr 'feature has its own \.secret; left it alone'
 ! exec test -L $WTX_HOME/myrepo/worktrees/feature/.secret
 exec test -L $WTX_HOME/myrepo/worktrees/other/.secret
 
+# A path nothing ignores goes into info/exclude, so no worktree lists it
+cp $WORK/env local.yml
+exec wtx share local.yml --symlink
+stderr 'added /local\.yml to .*/myrepo/\.git/info/exclude'
+grep '^/local\.yml$' .git/info/exclude
+exec git status --porcelain
+! stdout local
+exec git -C $WTX_HOME/myrepo/worktrees/feature status --porcelain
+! stdout local
+
+# The root's real directory matches a "dir/" rule, but a worktree's link to
+# it does not, so it is excluded too
+mkdir tools
+cp $WORK/env tools/run
+exec wtx share tools --symlink
+grep '^/tools$' .git/info/exclude
+exec git -C $WTX_HOME/myrepo/worktrees/feature status --porcelain
+! stdout tools
+
 # --copy adds the path to .worktreeinclude and seeds worktrees
 mkdir certs
 cp $WORK/env certs/dev.pem
@@ -72,6 +92,7 @@ cp $WORK/env notignored
 ! exec wtx share notignored --copy
 stderr 'not ignored by git'
 ! grep notignored .worktreeinclude
+! grep notignored .git/info/exclude
 ! exec wtx share .env --copy
 stderr '\.env is already shared with --symlink'
 ! exec wtx share ../outside --symlink
@@ -83,6 +104,7 @@ stderr 'git''s own data'
 .env
 .secret
 certs/
+tools/
 -- env --
 SECRET=1
 -- env2 --

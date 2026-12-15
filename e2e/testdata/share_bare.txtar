@@ -20,15 +20,68 @@ stderr 'move .*/worktrees/master/\.env -> .*/shared/symlink/\.env'
 stderr 'symlink .*/worktrees/develop/\.env -> .*/shared/symlink/\.env'
 ! exec test -L .env
 ! exists $WORK/project/shared/symlink/.env
+! grep '^/\.env$' $WORK/project/.bare/info/exclude
 
 # --symlink moves the file into shared/symlink and links every worktree
 exec wtx share .env --symlink
 stderr 'Shared \.env \(linked into 1 worktree'
+stderr 'added /\.env to .*/\.bare/info/exclude'
 exec test -f $WORK/project/shared/symlink/.env
 ! exec test -L $WORK/project/shared/symlink/.env
 exec test -L .env
 exec test -L $WORK/project/worktrees/develop/.env
 cmp $WORK/project/worktrees/develop/.env $WORK/env
+
+# Nothing ignored .env, so share added it to info/exclude: no worktree
+# lists it as untracked
+grep '^/\.env$' $WORK/project/.bare/info/exclude
+exec git status --porcelain
+! stdout .
+exec git -C $WORK/project/worktrees/develop status --porcelain
+! stdout .
+
+# A directory is excluded without a trailing slash, which would not match
+# the link
+mkdir .claude/skills/verify
+mkdir $WORK/project/worktrees/develop/.claude/skills
+cp $WORK/env .claude/skills/verify/SKILL.md
+exec wtx share .claude/skills/verify --symlink
+grep '^/\.claude/skills/verify$' $WORK/project/.bare/info/exclude
+exec git status --porcelain
+! stdout .
+exec git -C $WORK/project/worktrees/develop status --porcelain
+! stdout .
+
+# A path every worktree's .gitignore already ignores is not added; one
+# that only this worktree's .gitignore ignores is, so develop does not list
+# its link
+cp $WORK/gitignore .gitignore
+cp $WORK/gitignore $WORK/project/worktrees/develop/.gitignore
+cp $WORK/env ignored.txt
+exec wtx share ignored.txt --symlink
+! stderr 'added'
+! grep ignored $WORK/project/.bare/info/exclude
+rm $WORK/project/worktrees/develop/.gitignore
+cp $WORK/env onlyhere.txt
+exec wtx share onlyhere.txt --symlink
+grep '^/onlyhere\.txt$' $WORK/project/.bare/info/exclude
+exec git -C $WORK/project/worktrees/develop status --porcelain
+! stdout onlyhere
+
+# A "dir/" rule ignores the directory but not the link that replaces it,
+# so that one is added
+mkdir skilldir
+cp $WORK/env skilldir/a
+exec wtx share skilldir --symlink
+grep '^/skilldir$' $WORK/project/.bare/info/exclude
+exec git status --porcelain --untracked-files=all
+stdout '^\?\? \.gitignore$'
+! stdout skilldir
+rm .gitignore
+
+# Sharing more paths keeps one wtx header
+exec grep -c '^# wtx managed files$' $WORK/project/.bare/info/exclude
+stdout '^1$'
 
 # --copy copies into shared/copy and seeds the other worktrees
 cp $WORK/env local.yml
@@ -36,6 +89,9 @@ exec wtx share local.yml --copy
 cmp $WORK/project/shared/copy/local.yml local.yml
 cmp $WORK/project/worktrees/develop/local.yml local.yml
 ! exec test -L local.yml
+grep '^/local\.yml$' $WORK/project/.bare/info/exclude
+exec git -C $WORK/project/worktrees/develop status --porcelain
+! stdout local
 
 # Sharing again, or in the other mode, is refused
 ! exec wtx share local.yml --copy
@@ -56,3 +112,7 @@ cmp $WORK/project/worktrees/develop/other.yml other.yml
 SECRET=1
 -- own --
 mine
+-- gitignore --
+ignored.txt
+onlyhere.txt
+skilldir/

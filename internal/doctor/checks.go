@@ -91,7 +91,7 @@ func (s *inspection) gitVersion(ctx context.Context) {
 }
 
 func (s *inspection) exclusions() {
-	path := filepath.Join(s.clone.Runner().GitDir, "info", "exclude")
+	path := project.ExcludePath(s.clone.Runner().GitDir)
 	file, err := takeSnapshot(path)
 	if err != nil {
 		s.problem("git.exclude", path, err)

@@ -85,6 +85,11 @@ func SetupSnapshotsSettled(snaps []SetupSnapshot) bool {
 	return true
 }
 
+// ReadSetupSnapshot reads one target once, without waiting.
+func ReadSetupSnapshot(t SetupTarget) SetupSnapshot {
+	return readSetupSnapshot(t, nil)
+}
+
 // readSetupSnapshot reads one target. prev is the state seen on the last
 // read, so a running state that disappears is reported as failed.
 func readSetupSnapshot(t SetupTarget, prev *SetupState) SetupSnapshot {

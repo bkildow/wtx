@@ -18,10 +18,11 @@ import (
 
 func newAddCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "add [branch]",
-		Short: "Create a new worktree",
-		Args:  cobra.MaximumNArgs(1),
-		RunE:  runAdd,
+		Use:               "add [branch]",
+		Short:             "Create a new worktree",
+		Args:              cobra.MaximumNArgs(1),
+		ValidArgsFunction: completeRemoteBranchArg,
+		RunE:              runAdd,
 	}
 	cmd.Flags().Bool("skip-setup", false, "Skip running setup hooks after creating the worktree")
 	cmd.Flags().Bool("background", false, "Run setup hooks in the background")
@@ -142,7 +143,7 @@ func runAdd(cmd *cobra.Command, args []string) error {
 	msg := fmt.Sprintf("Worktree created: %s (%d included, %d copied, %d symlinked)",
 		ui.DisplayPath(projectRoot, worktreePath), result.Included, result.Copied, result.Symlinked)
 
-	hasHooks := cfg.SetupHooks() > 0
+	hasHooks := cfg.HasSetup()
 	skipSetup, _ := cmd.Flags().GetBool("skip-setup")
 
 	if skipSetup && hasHooks {
