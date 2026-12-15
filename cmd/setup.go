@@ -93,7 +93,7 @@ func checkSetupNotRunning(wt git.WorktreeInfo) error {
 	if err != nil {
 		return err
 	}
-	if state != nil && state.Status == project.SetupRunning {
+	if !state.Settled() {
 		return fmt.Errorf("setup already running for %s (PID %d) — check 'wtx status' or 'wtx logs %s'",
 			wt.Branch, state.PID, wt.Branch)
 	}
